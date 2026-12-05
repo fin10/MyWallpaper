@@ -37,6 +37,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 
 public final class LiveWallpaperService extends WallpaperService {
 
@@ -68,7 +69,8 @@ public final class LiveWallpaperService extends WallpaperService {
     @Override
     public void onCreate() {
         super.onCreate();
-        registerReceiver(mReceiver, WallpaperChanger.Receiver.getIntentFilter());
+        ContextCompat.registerReceiver(this, mReceiver,
+                WallpaperChanger.Receiver.getIntentFilter(), ContextCompat.RECEIVER_NOT_EXPORTED);
 
         if (PreferenceModel.isAutoChangeEnabled(this)) {
             WallpaperChangeScheduler.start(this, PreferenceModel.getInterval(this));

@@ -72,7 +72,7 @@ final class DriveApiHelper {
     @NonNull
     private static Drive getDrive(@NonNull Context context) throws Exception {
         AuthorizationRequest authorizationRequest = new AuthorizationRequest.Builder()
-                .setRequestedScopes(Collections.singletonList(new Scope(DriveScopes.DRIVE_FILE)))
+                .setRequestedScopes(Collections.singletonList(new Scope(DriveScopes.DRIVE_APPDATA)))
                 .build();
         AuthorizationResult authorization = Tasks.await(
                 Identity.getAuthorizationClient(context).authorize(authorizationRequest));

@@ -48,7 +48,11 @@ public final class WallpaperModel {
 
     @NonNull
     public static WallpaperModel addModel(@NonNull Context context, long id, @NonNull File src, boolean synced) throws IOException {
-        File dest = new File(context.getFilesDir().getAbsolutePath(), id + ".png");
+        File wallpaperDirectory = new File(context.getFilesDir(), "wallpapers");
+        if (!wallpaperDirectory.isDirectory() && !wallpaperDirectory.mkdirs()) {
+            throw new IOException("Unable to create wallpaper directory: " + wallpaperDirectory);
+        }
+        File dest = new File(wallpaperDirectory, id + ".png");
         FileUtils.copyFile(src, dest);
 
         WallpaperModel model = new WallpaperModel();

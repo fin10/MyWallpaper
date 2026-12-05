@@ -193,13 +193,19 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
     @Override
     public void onViewCreated(@NonNull View rootView, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(rootView, savedInstanceState);
-        final Activity activity = requireActivity();
+        rootView.post(() -> {
+            if (!isAdded() || getView() != rootView) return;
+            Activity activity = getActivity();
+            if (activity == null) return;
 
-        mSnackBar = Snackbar.make(activity.findViewById(R.id.coordinator_layout), R.string.it_needs_to_set_live_wallpaper, Snackbar.LENGTH_SHORT);
-        mSnackBar.setActionTextColor(ActivityCompat.getColor(activity, R.color.primary));
-        mSnackBar.setAction(R.string.set, clickedView -> {
-            startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
-            mSnackBar.dismiss();
+            View anchor = activity.findViewById(R.id.coordinator_layout);
+            if (anchor == null) anchor = rootView;
+            mSnackBar = Snackbar.make(anchor, R.string.it_needs_to_set_live_wallpaper, Snackbar.LENGTH_SHORT);
+            mSnackBar.setActionTextColor(ActivityCompat.getColor(activity, R.color.primary));
+            mSnackBar.setAction(R.string.set, clickedView -> {
+                startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
+                mSnackBar.dismiss();
+            });
         });
     }
 

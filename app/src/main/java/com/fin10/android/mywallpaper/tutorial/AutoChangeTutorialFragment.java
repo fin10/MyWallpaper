@@ -1,6 +1,5 @@
 package com.fin10.android.mywallpaper.tutorial;
 
-import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -8,7 +7,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CompoundButton;
 import android.widget.SeekBar;
-import android.widget.Switch;
 
 import com.fin10.android.mywallpaper.R;
 import com.fin10.android.mywallpaper.live.LiveWallpaperService;
@@ -16,11 +14,12 @@ import com.fin10.android.mywallpaper.settings.PreferenceModel;
 import com.google.android.material.snackbar.Snackbar;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.app.ActivityCompat;
 
 public final class AutoChangeTutorialFragment extends TutorialFragment implements CompoundButton.OnCheckedChangeListener, SeekBar.OnSeekBarChangeListener {
 
-    private Switch mSwitch;
+    private SwitchCompat mSwitch;
     private SeekBar mSeekBar;
     private Snackbar mSnackBar;
 
@@ -60,7 +59,7 @@ public final class AutoChangeTutorialFragment extends TutorialFragment implement
     }
 
     @Override
-    public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+    public void onCheckedChanged(@NonNull CompoundButton buttonView, boolean isChecked) {
         Activity activity = getActivity();
         if (activity == null) return;
 

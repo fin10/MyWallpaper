@@ -8,7 +8,6 @@ import android.text.TextUtils;
 
 import com.fin10.android.mywallpaper.R;
 import com.fin10.android.mywallpaper.model.WallpaperDatabase;
-import com.fin10.android.mywallpaper.model.WallpaperDatabase;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;

@@ -6,21 +6,26 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
+import org.apache.commons.io.FileUtils;
+
 import androidx.annotation.NonNull;
 import androidx.preference.PreferenceManager;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.Map;
 
 /** SQLite storage for wallpapers and app preferences. */
 public final class WallpaperDatabase extends SQLiteOpenHelper {
 
     static final String NAME = "WallpaperDatabase";
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     static final String WALLPAPER_TABLE = "WallpaperModel";
     public static final String PREFERENCE_TABLE = "PreferenceModel";
 
     private static WallpaperDatabase instance;
     private final Context appContext;
+    private boolean cleanLegacyWallpaperFiles;
 
     private WallpaperDatabase(@NonNull Context context) {
         super(context, NAME + ".db", null, VERSION);
@@ -76,6 +81,34 @@ public final class WallpaperDatabase extends SQLiteOpenHelper {
                 createWallpaperTable(db);
             }
         }
+        if (oldVersion < 4) {
+            migrateWallpaperFiles(db);
+            cleanLegacyWallpaperFiles = true;
+        }
+    }
+
+    @Override
+    public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        if (!cleanLegacyWallpaperFiles) return;
+
+        File wallpaperDirectory = new File(appContext.getFilesDir(), "wallpapers");
+        try {
+            try (Cursor cursor = db.query(WALLPAPER_TABLE, new String[]{"_id", "image_path"},
+                    null, null, null, null, null)) {
+                while (cursor.moveToNext()) {
+                    File image = new File(cursor.getString(1));
+                    if (image.isFile() && image.getParentFile() != null &&
+                            image.getParentFile().equals(wallpaperDirectory)) {
+                        new File(appContext.getFilesDir(), cursor.getLong(0) + ".png").delete();
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Cleanup is best-effort; migrated files are already in the configured FileProvider directory.
+        } finally {
+            cleanLegacyWallpaperFiles = false;
+        }
     }
 
     private static void createWallpaperTable(SQLiteDatabase db) {
@@ -91,6 +124,31 @@ public final class WallpaperDatabase extends SQLiteOpenHelper {
     private static boolean tableExists(SQLiteDatabase db, String tableName) {
         try (Cursor cursor = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", new String[]{tableName})) {
             return cursor.moveToFirst();
+        }
+    }
+
+    private void migrateWallpaperFiles(SQLiteDatabase db) {
+        File wallpaperDirectory = new File(appContext.getFilesDir(), "wallpapers");
+        if (!wallpaperDirectory.isDirectory() && !wallpaperDirectory.mkdirs()) {
+            throw new IllegalStateException("Unable to create wallpaper directory: " + wallpaperDirectory);
+        }
+
+        try (Cursor cursor = db.query(WALLPAPER_TABLE, new String[]{"_id", "image_path"},
+                null, null, null, null, null)) {
+            while (cursor.moveToNext()) {
+                long id = cursor.getLong(0);
+                File source = new File(cursor.getString(1));
+                File destination = new File(wallpaperDirectory, id + ".png");
+                if (source.equals(destination)) continue;
+                if (!source.isFile()) continue;
+                if (!destination.exists()) FileUtils.copyFile(source, destination);
+
+                ContentValues values = new ContentValues();
+                values.put("image_path", destination.getAbsolutePath());
+                db.update(WALLPAPER_TABLE, values, "_id=?", new String[]{String.valueOf(id)});
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Unable to migrate wallpaper files.", e);
         }
     }
 

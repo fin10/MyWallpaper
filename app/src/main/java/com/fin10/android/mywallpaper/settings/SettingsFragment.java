@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
+import android.widget.Toast;
 
 import com.fin10.android.mywallpaper.R;
 import com.fin10.android.mywallpaper.drive.LoginActivity;
@@ -39,10 +40,15 @@ public final class SettingsFragment extends PreferenceFragmentCompat implements 
         loginLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
             if (result.getResultCode() == Activity.RESULT_OK) {
                 Context context = requireContext();
+                LOGGER.info("Google Drive connected. Enabling backup and starting initial sync.");
                 PreferenceModel.setSyncEnabled(context, true);
                 SwitchPreferenceCompat pref = findPreference(getString(R.string.pref_key_sync_enabled));
                 if (pref != null) pref.setChecked(true);
                 SyncManager.start(context);
+                SyncManager.sync(context);
+            } else {
+                LOGGER.warn("Google Drive connection was not completed (activity result: {}).", result.getResultCode());
+                Toast.makeText(requireContext(), R.string.drive_authorization_failed, Toast.LENGTH_LONG).show();
             }
         });
         logoutLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -79,11 +85,19 @@ public final class SettingsFragment extends PreferenceFragmentCompat implements 
     @Override
     public void onViewCreated(@NonNull View rootView, Bundle savedInstanceState) {
         super.onViewCreated(rootView, savedInstanceState);
-        mSnackBar = Snackbar.make(requireActivity().findViewById(R.id.coordinator_layout), R.string.it_needs_to_set_live_wallpaper, Snackbar.LENGTH_SHORT);
-        mSnackBar.setActionTextColor(ActivityCompat.getColor(requireContext(), R.color.primary));
-        mSnackBar.setAction(R.string.set, view -> {
-            startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
-            mSnackBar.dismiss();
+        rootView.post(() -> {
+            if (!isAdded() || getView() != rootView) return;
+            Activity activity = getActivity();
+            if (activity == null) return;
+
+            View anchor = activity.findViewById(R.id.coordinator_layout);
+            if (anchor == null) anchor = rootView;
+            mSnackBar = Snackbar.make(anchor, R.string.it_needs_to_set_live_wallpaper, Snackbar.LENGTH_SHORT);
+            mSnackBar.setActionTextColor(ActivityCompat.getColor(activity, R.color.primary));
+            mSnackBar.setAction(R.string.set, view -> {
+                startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
+                mSnackBar.dismiss();
+            });
         });
     }
 
