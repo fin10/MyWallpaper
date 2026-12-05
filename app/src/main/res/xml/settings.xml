@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:fragment="com.fin10.android.mywallpaper.settings.SettingsFragment"
+    android:fragment="com.fin10.android.mywallpaper2.settings.SettingsFragment"
     >
 
     <androidx.preference.SwitchPreferenceCompat
@@ -11,7 +11,7 @@
         android:summary="@string/change_wallpaper_automatically"
         android:title="@string/auto_change" />
 
-    <com.fin10.android.mywallpaper.settings.PeriodPreference
+    <com.fin10.android.mywallpaper2.settings.PeriodPreference
         android:defaultValue="0"
         android:dependency="@string/pref_key_auto_change_enabled"
         android:key="@string/pref_key_auto_change_period"

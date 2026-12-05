@@ -20,7 +20,7 @@
 
         <fragment
             android:id="@+id/settings_fragment"
-            android:name="com.fin10.android.mywallpaper.settings.SettingsFragment"
+            android:name="com.fin10.android.mywallpaper2.settings.SettingsFragment"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             />

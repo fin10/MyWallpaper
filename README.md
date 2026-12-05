@@ -19,4 +19,4 @@ This application helps to collect your favorite wallpapers. And it supports to c
 <img width="180px" src="https://lh3.googleusercontent.com/rNlSDY-mnkqrpaNtT2bBEQSsu83ul83alREfyL8OqWplFnDAXcrk-sLCxTTVMm_4S8I=h900-rw"/>
 
 ## Download
-[Play Store](https://play.google.com/store/apps/details?id=com.fin10.android.mywallpaper)
+[Play Store](https://play.google.com/store/apps/details?id=com.fin10.android.mywallpaper2)

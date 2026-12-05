@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <wallpaper
     xmlns:android="http://schemas.android.com/apk/res/android"
-    android:settingsActivity="com.fin10.android.mywallpaper.MainActivity"
+    android:settingsActivity="com.fin10.android.mywallpaper2.MainActivity"
     android:thumbnail="@drawable/wallpaper_thumbnail"
     />

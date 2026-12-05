@@ -3,10 +3,10 @@ plugins {
 }
 
 android {
-    namespace = 'com.fin10.android.mywallpaper'
+    namespace = 'com.fin10.android.mywallpaper2'
     compileSdk = 37
     defaultConfig {
-        applicationId "com.fin10.android.mywallpaper"
+        applicationId "com.fin10.android.mywallpaper2"
         minSdk = 24
         targetSdk = 37
         versionCode 8
