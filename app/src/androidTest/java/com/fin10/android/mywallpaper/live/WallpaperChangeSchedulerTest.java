@@ -32,7 +32,8 @@ public class WallpaperChangeSchedulerTest {
     @Before
     public void setUp() throws IOException {
         Context context = ApplicationProvider.getApplicationContext();
-        context.registerReceiver(receiver, WallpaperChanger.Receiver.getIntentFilter());
+        androidx.core.content.ContextCompat.registerReceiver(context, receiver,
+                WallpaperChanger.Receiver.getIntentFilter(), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         EventBus.getDefault().register(this);
         model = WallpaperModel.addModel(context, new FileInputStream(Files.createTempFile("tmp-", ".png").toFile()));
     }

@@ -4,7 +4,7 @@
     android:fragment="com.fin10.android.mywallpaper.settings.SettingsFragment"
     >
 
-    <SwitchPreference
+    <androidx.preference.SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/pref_key_auto_change_enabled"
         android:persistent="false"
@@ -17,7 +17,7 @@
         android:key="@string/pref_key_auto_change_period"
         android:persistent="false" />
 
-    <SwitchPreference
+    <androidx.preference.SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="@string/pref_key_sync_enabled"
         android:persistent="false"

@@ -10,80 +10,71 @@ import com.fin10.android.mywallpaper.MainActivity;
 import com.fin10.android.mywallpaper.R;
 import com.fin10.android.mywallpaper.live.LiveWallpaperService;
 import com.fin10.android.mywallpaper.settings.PreferenceModel;
-import com.ugurtekbas.fadingindicatorlibrary.FadingIndicator;
+import com.google.android.material.tabs.TabLayout;
+import com.google.android.material.tabs.TabLayoutMediator;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import androidx.annotation.ColorInt;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
-import androidx.fragment.app.FragmentManager;
-import androidx.fragment.app.FragmentPagerAdapter;
-import androidx.viewpager.widget.ViewPager;
+import androidx.viewpager2.adapter.FragmentStateAdapter;
+import androidx.viewpager2.widget.ViewPager2;
 
-public final class TutorialActivity extends FragmentActivity implements ViewPager.OnPageChangeListener {
+public final class TutorialActivity extends FragmentActivity {
 
     private final ArgbEvaluator mEvaluator = new ArgbEvaluator();
     private TutorialPageAdapter mAdapter;
-    private ViewPager mViewPager;
+    private ViewPager2 mViewPager;
+    private ViewPager2.OnPageChangeCallback pageChangeCallback;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_tutorial);
-        mAdapter = new TutorialPageAdapter(getSupportFragmentManager());
+        mAdapter = new TutorialPageAdapter(this);
 
         mViewPager = findViewById(R.id.view_pager);
         mViewPager.setAdapter(mAdapter);
-        mViewPager.addOnPageChangeListener(this);
+        pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
+                int from = mAdapter.getColor(position);
+                int to = mAdapter.getColor(position + 1);
+                int color = (int) mEvaluator.evaluate(positionOffset, from, to);
+                mViewPager.getBackground().setTint(color);
+            }
+        };
+        mViewPager.registerOnPageChangeCallback(pageChangeCallback);
 
-        FadingIndicator indicator = findViewById(R.id.indicator);
-        indicator.setViewPager(mViewPager);
+        TabLayout indicator = findViewById(R.id.indicator);
+        new TabLayoutMediator(indicator, mViewPager, (tab, position) -> { }).attach();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        mViewPager.removeOnPageChangeListener(this);
+        mViewPager.unregisterOnPageChangeCallback(pageChangeCallback);
     }
 
     public void onClick(View view) {
-        switch (view.getId()) {
-            case R.id.start_button:
-                startActivity(new Intent(this, MainActivity.class));
-                PreferenceModel.setTutorialEnabled(this, false);
-                finish();
-                break;
-            case R.id.set_live_wallpaper_button:
-                startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
-                break;
+        if (view.getId() == R.id.start_button) {
+            startActivity(new Intent(this, MainActivity.class));
+            PreferenceModel.setTutorialEnabled(this, false);
+            finish();
+        } else if (view.getId() == R.id.set_live_wallpaper_button) {
+            startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
         }
     }
 
-    @Override
-    public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
-        int from = mAdapter.getColor(position);
-        int to = mAdapter.getColor(position + 1);
-        int color = (int) mEvaluator.evaluate(positionOffset, from, to);
-        mViewPager.getBackground().setTint(color);
-    }
-
-    @Override
-    public void onPageSelected(int position) {
-    }
-
-    @Override
-    public void onPageScrollStateChanged(int state) {
-    }
-
-    private static final class TutorialPageAdapter extends FragmentPagerAdapter {
+    private static final class TutorialPageAdapter extends FragmentStateAdapter {
 
         private final List<Integer> mColors = new ArrayList<>();
 
-        TutorialPageAdapter(FragmentManager fm) {
-            super(fm);
+        TutorialPageAdapter(FragmentActivity activity) {
+            super(activity);
             mColors.add(0xFF37AFBF);
             mColors.add(0xff208DB6);
             mColors.add(0xff8050FF);
@@ -101,12 +92,13 @@ public final class TutorialActivity extends FragmentActivity implements ViewPage
         }
 
         @Override
-        public int getCount() {
+        public int getItemCount() {
             return mColors.size();
         }
 
+        @NonNull
         @Override
-        public Fragment getItem(int position) {
+        public androidx.fragment.app.Fragment createFragment(int position) {
             TutorialFragment fragment;
             Bundle args = new Bundle();
             switch (position) {

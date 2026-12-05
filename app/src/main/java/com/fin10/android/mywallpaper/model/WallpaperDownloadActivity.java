@@ -10,10 +10,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
-import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.util.SparseArray;
 import android.widget.Toast;
@@ -38,11 +39,15 @@ import java.io.Serializable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.IntentCompat;
 
 public final class WallpaperDownloadActivity extends Activity {
 
@@ -58,14 +63,14 @@ public final class WallpaperDownloadActivity extends Activity {
             if (TextUtils.isEmpty(type)) return;
 
             if (Intent.ACTION_SEND.equals(action)) {
-                final Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                final Uri stream = getSharedUri(intent);
                 try {
                     DownloadService.download(this, stream);
                 } catch (IOException e) {
                     LOGGER.error(e.getMessage(), e);
                 }
             } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
-                final ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                final ArrayList<Uri> streams = getSharedUris(intent);
                 for (Uri stream : streams) {
                     try {
                         DownloadService.download(this, stream);
@@ -77,6 +82,16 @@ public final class WallpaperDownloadActivity extends Activity {
         } finally {
             finish();
         }
+    }
+
+    @Nullable
+    private static Uri getSharedUri(@NonNull Intent intent) {
+        return IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri.class);
+    }
+
+    @Nullable
+    private static ArrayList<Uri> getSharedUris(@NonNull Intent intent) {
+        return IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri.class);
     }
 
     private static final class Pack implements Serializable {
@@ -100,7 +115,9 @@ public final class WallpaperDownloadActivity extends Activity {
 
         private static final String EXTRA_PACK = BuildConfig.APPLICATION_ID + ".extra.pack";
 
-        private final SparseArray<AsyncTask> tasks = new SparseArray<>();
+        private final SparseArray<Future<?>> tasks = new SparseArray<>();
+        private final SparseArray<Pack> activePacks = new SparseArray<>();
+        private final ExecutorService executor = Executors.newCachedThreadPool();
 
         private static void download(@NonNull Context context, @NonNull Uri uri) throws IOException {
             LOGGER.debug("uri:{}", uri);
@@ -115,7 +132,8 @@ public final class WallpaperDownloadActivity extends Activity {
             final Intent i = new Intent(context, DownloadService.class);
             i.setAction(ACTION_DOWNLOAD_WALLPAPER);
             i.putExtra(EXTRA_PACK, new Pack(uri.hashCode(), uri.getPath(), temp));
-            context.startService(i);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i);
+            else context.startService(i);
         }
 
         @NonNull
@@ -140,7 +158,8 @@ public final class WallpaperDownloadActivity extends Activity {
             Intent intent = new Intent(context, DownloadService.class);
             intent.setAction(ACTION_CANCEL_NOTIFICATION);
             intent.putExtra(EXTRA_PACK, pack);
-            return PendingIntent.getService(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+            return PendingIntent.getService(context, pack.id, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         }
 
         @Override
@@ -159,6 +178,7 @@ public final class WallpaperDownloadActivity extends Activity {
 
         @Override
         public void onDestroy() {
+            executor.shutdownNow();
             super.onDestroy();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 final NotificationManager notificationManager = (NotificationManager) this.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -176,9 +196,15 @@ public final class WallpaperDownloadActivity extends Activity {
 
         @Override
         public int onStartCommand(Intent intent, int flags, final int startId) {
-            final Pack pack = (Pack) intent.getSerializableExtra(EXTRA_PACK);
+            if (intent == null) {
+                stopSelf(startId);
+                return Service.START_NOT_STICKY;
+            }
+            final Pack pack;
+            pack = IntentCompat.getSerializableExtra(intent, EXTRA_PACK, Pack.class);
             if (pack == null) {
                 LOGGER.error("Pack not founds.");
+                stopSelf(startId);
                 return Service.START_NOT_STICKY;
             }
 
@@ -192,65 +218,87 @@ public final class WallpaperDownloadActivity extends Activity {
             if (ACTION_CANCEL_NOTIFICATION.equals(action)) {
                 LOGGER.info("Canceling {} notification", pack.id);
                 notificationManager.cancel(pack.id);
-                AsyncTask task = tasks.get(pack.id);
+                Future<?> task = tasks.get(pack.id);
+                activePacks.remove(pack.id);
                 if (task != null) {
                     tasks.delete(pack.id);
                     task.cancel(true);
                 } else {
                     LOGGER.error("{} task does not exists.", pack.id);
                 }
+                if (tasks.size() == 0) {
+                    stopForeground(Service.STOP_FOREGROUND_REMOVE);
+                    stopSelf(startId);
+                } else {
+                    Pack nextPack = activePacks.valueAt(0);
+                    startForeground(nextPack.id, createDownloadingNotification(this, nextPack));
+                }
             } else if (ACTION_DOWNLOAD_WALLPAPER.equals(action)) {
-                notificationManager.notify(pack.id, createDownloadingNotification(this, pack));
+                activePacks.put(pack.id, pack);
+                Notification notification = createDownloadingNotification(this, pack);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForeground(pack.id, notification);
+                notificationManager.notify(pack.id, notification);
 
-                AsyncTask<Void, Void, Bitmap> task = new DownloadTask(this, tasks, pack);
-                task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+                Future<?> task = executor.submit(new DownloadTask(this, tasks, pack));
                 tasks.put(pack.id, task);
             }
 
             return Service.START_NOT_STICKY;
         }
+
+        private void onDownloadFinished(int id) {
+            tasks.remove(id);
+            activePacks.remove(id);
+            if (tasks.size() == 0) {
+                stopForeground(Service.STOP_FOREGROUND_DETACH);
+                stopSelf();
+            }
+        }
     }
 
-    private static final class DownloadTask extends AsyncTask<Void, Void, Bitmap> {
+    private static final class DownloadTask implements Runnable {
 
         private final WeakReference<Context> context;
-        private final SparseArray<AsyncTask> tasks;
+        private final SparseArray<Future<?>> tasks;
         private final Pack pack;
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-        DownloadTask(@NonNull Context context, @NonNull SparseArray<AsyncTask> tasks, @NonNull Pack pack) {
+        DownloadTask(@NonNull Context context, @NonNull SparseArray<Future<?>> tasks, @NonNull Pack pack) {
             this.context = new WeakReference<>(context);
             this.tasks = tasks;
             this.pack = pack;
         }
 
-        @Nullable
         @Override
-        protected Bitmap doInBackground(Void... voids) {
+        public void run() {
             Context context = this.context.get();
-            if (context == null) return null;
+            if (context == null) return;
 
+            Bitmap result = null;
             try {
-                WallpaperModel result = WallpaperModel.addModel(context, pack.file);
+                WallpaperModel wallpaper = WallpaperModel.addModel(context, pack.file);
                 if (PreferenceModel.isSyncEnabled(context)) {
-                    SyncManager.upload(context, result);
+                    SyncManager.upload(context, wallpaper);
                 }
 
-                return Glide.with(context)
+                result = Glide.with(context)
                         .asBitmap()
-                        .load(result.getImagePath())
+                        .load(wallpaper.getImagePath())
                         .apply(RequestOptions.centerCropTransform())
                         .submit(context.getResources().getDimensionPixelSize(android.R.dimen.thumbnail_width),
                                 context.getResources().getDimensionPixelSize(android.R.dimen.thumbnail_height))
                         .get();
-            } catch (InterruptedException | ExecutionException | IOException | SecurityException e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException | IOException | SecurityException e) {
                 LOGGER.error(e.getLocalizedMessage(), e);
             }
-
-            return null;
+            final Bitmap downloaded = result;
+            mainHandler.post(() -> onPostExecute(downloaded));
         }
 
-        @Override
-        protected void onPostExecute(@Nullable Bitmap result) {
+        private void onPostExecute(@Nullable Bitmap result) {
             Context context = this.context.get();
             if (context == null) return;
 
@@ -268,8 +316,10 @@ public final class WallpaperDownloadActivity extends Activity {
                 Toast.makeText(context, R.string.failed_to_download, Toast.LENGTH_SHORT).show();
             }
 
-            int idx = tasks.indexOfValue(this);
-            if (idx >= 0) tasks.remove(idx);
+            tasks.remove(pack.id);
+            if (context instanceof DownloadService) {
+                ((DownloadService) context).onDownloadFinished(pack.id);
+            }
         }
 
         @NonNull
@@ -303,7 +353,8 @@ public final class WallpaperDownloadActivity extends Activity {
         @NonNull
         private static PendingIntent createAppLaunchPendingIntent(@NonNull Context context) {
             Intent intent = new Intent(context, MainActivity.class);
-            return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+            return PendingIntent.getActivity(context, 0, intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         }
     }
 }

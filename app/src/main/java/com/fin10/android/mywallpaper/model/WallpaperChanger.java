@@ -30,6 +30,7 @@ public final class WallpaperChanger {
         EventBus.getDefault().post(new WallpaperChanger.ChangeWallpaperEvent(id));
 
         Intent intent = new Intent(Receiver.ACTION_WALLPAPER_CHANGED);
+        intent.setPackage(context.getPackageName());
         intent.putExtra(Receiver.EXTRA_ID, model.getId());
         context.sendBroadcast(intent);
     }

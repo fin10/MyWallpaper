@@ -2,7 +2,6 @@ package com.fin10.android.mywallpaper.model;
 
 import android.content.Context;
 
-import com.raizlabs.android.dbflow.sql.language.SQLite;
 
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -44,9 +43,8 @@ public final class WallpaperModelTest {
     @After
     public void tearDown() {
         EventBus.getDefault().unregister(this);
-        SQLite.delete(WallpaperModel.class)
-                .where(WallpaperModel_Table._id.eq(TEST_ID))
-                .execute();
+        WallpaperModel model = WallpaperModel.getModel(TEST_ID);
+        if (model != null) WallpaperModel.removeModel(model);
     }
 
     @Test
@@ -88,11 +86,7 @@ public final class WallpaperModelTest {
             //
         }
 
-        WallpaperModel removed = SQLite.select()
-                .from(WallpaperModel.class)
-                .where(WallpaperModel_Table._id.eq(model.getId()))
-                .querySingle();
-        Assert.assertNull(removed);
+        Assert.assertNull(WallpaperModel.getModel(model.getId()));
     }
 
     @Subscribe

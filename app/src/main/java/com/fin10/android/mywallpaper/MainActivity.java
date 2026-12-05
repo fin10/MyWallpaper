@@ -23,6 +23,8 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.app.ActivityCompat;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 
 public final class MainActivity extends AppCompatActivity {
 
@@ -32,6 +34,12 @@ public final class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        final ActivityResultLauncher<String> notificationPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+        });
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+        }
         if (PreferenceModel.isTutorialEnabled(this)) {
             startActivity(new Intent(this, TutorialActivity.class));
             finish();
@@ -39,7 +47,11 @@ public final class MainActivity extends AppCompatActivity {
         }
 
         mReceiver = new WallpaperChanger.Receiver();
-        registerReceiver(mReceiver, WallpaperChanger.Receiver.getIntentFilter());
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(mReceiver, WallpaperChanger.Receiver.getIntentFilter(), Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(mReceiver, WallpaperChanger.Receiver.getIntentFilter());
+        }
 
         setContentView(R.layout.activity_main);
         EventBus.getDefault().register(this);
@@ -69,13 +81,10 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            case R.id.menu_item_settings: {
-                startActivity(new Intent(this, SettingsActivity.class));
-                return true;
-            }
+        if (item.getItemId() == R.id.menu_item_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
+            return true;
         }
-
         return super.onOptionsItemSelected(item);
     }
 

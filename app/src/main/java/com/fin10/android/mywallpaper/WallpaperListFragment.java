@@ -80,8 +80,7 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
             final Activity activity = getActivity();
             if (activity == null) return false;
 
-            switch (menuItem.getItemId()) {
-                case R.id.menu_item_share: {
+            if (menuItem.getItemId() == R.id.menu_item_share) {
                     ArrayList<Uri> imageUris = mAdapter.getSelectedItems().stream()
                             .map(item -> FileProvider.getUriForFile(activity, Constants.FileProvider.AUTHORITY, new File(item.getImagePath())))
                             .collect(Collectors.toCollection(ArrayList::new));
@@ -94,25 +93,23 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
                     startActivity(Intent.createChooser(shareIntent, getString(R.string.share)));
 
                     activity.runOnUiThread(actionMode::finish);
-                    break;
-                }
-                case R.id.menu_item_delete: {
+            } else if (menuItem.getItemId() == R.id.menu_item_delete) {
                     if (mDeleteDialog == null) {
                         mDeleteDialog = new AlertDialog.Builder(activity)
                                 .setTitle(R.string.delete)
                                 .setMessage(R.string.do_you_want_to_delete)
-                                .setPositiveButton(android.R.string.yes, (dialogInterface, which) -> {
+                                .setPositiveButton(R.string.confirm, (dialogInterface, which) -> {
                                     List<WallpaperModel> items = mAdapter.getSelectedItems();
                                     mAdapter.remove(activity, new ArrayList<>(items));
 
                                     activity.runOnUiThread(actionMode::finish);
                                 })
-                                .setNegativeButton(android.R.string.no, null)
+                                .setNegativeButton(R.string.cancel, null)
                                 .create();
                     }
                     mDeleteDialog.show();
-                    break;
-                }
+            } else {
+                return false;
             }
 
             return true;
@@ -194,14 +191,13 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
     }
 
     @Override
-    public void onActivityCreated(Bundle savedInstanceState) {
-        super.onActivityCreated(savedInstanceState);
-        final Activity activity = getActivity();
-        if (activity == null) return;
+    public void onViewCreated(@NonNull View rootView, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(rootView, savedInstanceState);
+        final Activity activity = requireActivity();
 
         mSnackBar = Snackbar.make(activity.findViewById(R.id.coordinator_layout), R.string.it_needs_to_set_live_wallpaper, Snackbar.LENGTH_SHORT);
         mSnackBar.setActionTextColor(ActivityCompat.getColor(activity, R.color.primary));
-        mSnackBar.setAction(R.string.set, view -> {
+        mSnackBar.setAction(R.string.set, clickedView -> {
             startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
             mSnackBar.dismiss();
         });
@@ -270,10 +266,8 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
 
     @Override
     public void onClick(View view) {
-        switch (view.getId()) {
-            case R.id.discovery_button:
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=wallpaper&tbm=isch")));
-                break;
+        if (view.getId() == R.id.discovery_button) {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=wallpaper&tbm=isch")));
         }
     }
 
@@ -371,7 +365,7 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
 
             int position = 0;
             for (WallpaperModel model : mModels) {
-                if (!model.exists()) {
+                if (WallpaperModel.getModel(model.getId()) == null) {
                     mModels.remove(model);
                     notifyItemRemoved(position);
                     break;
@@ -466,12 +460,14 @@ public final class WallpaperListFragment extends Fragment implements OnItemEvent
 
             @Override
             public void onClick(View view) {
-                if (mListener != null) mListener.onItemClick(itemView, getAdapterPosition());
+                int position = getBindingAdapterPosition();
+                if (mListener != null && position != RecyclerView.NO_POSITION) mListener.onItemClick(itemView, position);
             }
 
             @Override
             public boolean onLongClick(View view) {
-                return mListener != null && mListener.onItemLongClick(itemView, getAdapterPosition());
+                int position = getBindingAdapterPosition();
+                return mListener != null && position != RecyclerView.NO_POSITION && mListener.onItemLongClick(itemView, position);
             }
         }
     }

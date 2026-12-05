@@ -3,87 +3,98 @@ package com.fin10.android.mywallpaper.model;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
-import android.preference.PreferenceManager;
-
-import com.fin10.android.mywallpaper.settings.PreferenceModel;
-import com.fin10.android.mywallpaper.settings.PreferenceModel_Table;
-import com.raizlabs.android.dbflow.annotation.Database;
-import com.raizlabs.android.dbflow.annotation.Migration;
-import com.raizlabs.android.dbflow.config.FlowConfig;
-import com.raizlabs.android.dbflow.config.FlowManager;
-import com.raizlabs.android.dbflow.sql.language.SQLite;
-import com.raizlabs.android.dbflow.sql.migration.BaseMigration;
-import com.raizlabs.android.dbflow.structure.database.DatabaseWrapper;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
 
 import androidx.annotation.NonNull;
+import androidx.preference.PreferenceManager;
 
-@Database(name = WallpaperDatabase.NAME, version = WallpaperDatabase.VERSION)
-public final class WallpaperDatabase {
+import java.util.Map;
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(WallpaperDatabase.class);
+/** SQLite storage for wallpapers and app preferences. */
+public final class WallpaperDatabase extends SQLiteOpenHelper {
 
     static final String NAME = "WallpaperDatabase";
     static final int VERSION = 3;
+    static final String WALLPAPER_TABLE = "WallpaperModel";
+    public static final String PREFERENCE_TABLE = "PreferenceModel";
 
-    public static void init(@NonNull Context context) {
-        FlowManager.init(new FlowConfig.Builder(context).build());
+    private static WallpaperDatabase instance;
+    private final Context appContext;
+
+    private WallpaperDatabase(@NonNull Context context) {
+        super(context, NAME + ".db", null, VERSION);
+        appContext = context.getApplicationContext();
     }
 
-    @Migration(version = 2, database = WallpaperDatabase.class)
-    public static class Migration2 extends BaseMigration {
+    public static synchronized void init(@NonNull Context context) {
+        if (instance == null) {
+            instance = new WallpaperDatabase(context.getApplicationContext());
+            instance.getWritableDatabase();
+        }
+    }
 
-        @Override
-        public void migrate(@NonNull DatabaseWrapper database) {
-            LOGGER.info("Starting DB migration version {} to 2", database.getVersion());
-            Context context = FlowManager.getContext();
-            Map<String, ?> prefs = PreferenceManager.getDefaultSharedPreferences(context).getAll();
-            Set<String> keySet = prefs.keySet();
-            for (String key : keySet) {
+    @NonNull
+    public static synchronized WallpaperDatabase getInstance(@NonNull Context context) {
+        if (instance == null) init(context);
+        return instance;
+    }
+
+    @NonNull
+    public static synchronized WallpaperDatabase getInstance() {
+        if (instance == null) throw new IllegalStateException("WallpaperDatabase has not been initialized.");
+        return instance;
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        createWallpaperTable(db);
+        createPreferenceTable(db);
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            createPreferenceTable(db);
+            Map<String, ?> preferences = PreferenceManager.getDefaultSharedPreferences(getContext()).getAll();
+            for (Map.Entry<String, ?> entry : preferences.entrySet()) {
                 ContentValues values = new ContentValues();
-                values.put(PreferenceModel_Table.key.toString(), key);
-                values.put(PreferenceModel_Table.value.toString(), String.valueOf(prefs.get(key)));
-
-                SQLite.insert(PreferenceModel.class)
-                        .columnValues(values)
-                        .execute(database);
+                values.put("key", entry.getKey());
+                values.put("value", String.valueOf(entry.getValue()));
+                db.insertWithOnConflict(PREFERENCE_TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE);
             }
-            LOGGER.info("DB migration completed.");
+        }
+        if (oldVersion < 3) {
+            // Version 3 switched the wallpaper primary key to the original creation timestamp.
+            if (tableExists(db, WALLPAPER_TABLE)) {
+                db.execSQL("ALTER TABLE " + WALLPAPER_TABLE + " RENAME TO " + WALLPAPER_TABLE + "_old");
+                createWallpaperTable(db);
+                db.execSQL("INSERT INTO " + WALLPAPER_TABLE + " (_id, image_path, synced) " +
+                        "SELECT creation_time, image_path, 0 FROM " + WALLPAPER_TABLE + "_old");
+                db.execSQL("DROP TABLE " + WALLPAPER_TABLE + "_old");
+            } else {
+                createWallpaperTable(db);
+            }
         }
     }
 
-    @Migration(version = 3, database = WallpaperDatabase.class)
-    public static class Migration3 extends BaseMigration {
+    private static void createWallpaperTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + WALLPAPER_TABLE +
+                " (_id INTEGER PRIMARY KEY, image_path TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0)");
+    }
 
-        @Override
-        public void migrate(@NonNull DatabaseWrapper database) {
-            LOGGER.info("Starting DB migration version {} to 3", database.getVersion());
+    private static void createPreferenceTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + PREFERENCE_TABLE +
+                " (`key` TEXT PRIMARY KEY NOT NULL, `value` TEXT)");
+    }
 
-            final List<WallpaperModel> models = new ArrayList<>();
-            final String tableName = FlowManager.getTableName(WallpaperModel.class);
-            try (Cursor cursor = database.rawQuery("SELECT creation_time, image_path from " + tableName, null)) {
-                LOGGER.info("There are {} items.", cursor.getCount());
-                while (cursor.moveToNext()) {
-                    WallpaperModel model = new WallpaperModel();
-                    model.setId(cursor.getLong(0));
-                    model.setImagePath(cursor.getString(1));
-                    models.add(model);
-                }
-            }
-
-            database.execSQL("DROP TABLE " + tableName);
-            database.execSQL("CREATE TABLE " + tableName +
-                    "( _id INTEGER PRIMARY KEY, image_path TEXT NOT NULL, synced INTEGER DEFAULT 0 )");
-            models.forEach(model -> model.save(database));
-
-            LOGGER.info("DB migration completed.");
+    private static boolean tableExists(SQLiteDatabase db, String tableName) {
+        try (Cursor cursor = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", new String[]{tableName})) {
+            return cursor.moveToFirst();
         }
+    }
+
+    private Context getContext() {
+        return appContext;
     }
 }

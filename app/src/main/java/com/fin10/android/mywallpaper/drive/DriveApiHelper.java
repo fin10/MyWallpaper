@@ -4,19 +4,21 @@ import android.content.Context;
 
 import com.fin10.android.mywallpaper.R;
 import com.fin10.android.mywallpaper.model.WallpaperModel;
-import com.google.android.gms.auth.api.signin.GoogleSignIn;
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
 import com.google.android.gms.common.api.Scope;
 import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.TaskCompletionSource;
 import com.google.android.gms.tasks.Tasks;
-import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential;
 import com.google.api.client.http.FileContent;
 import com.google.api.client.http.HttpRequestInitializer;
 import com.google.api.client.http.HttpTransport;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.JsonFactory;
-import com.google.api.client.json.jackson2.JacksonFactory;
+import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.drive.Drive;
+import com.google.api.services.drive.DriveScopes;
 import com.google.api.services.drive.model.File;
 import com.google.api.services.drive.model.FileList;
 
@@ -27,6 +29,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.concurrent.Callable;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -54,13 +57,33 @@ final class DriveApiHelper {
     }
 
     @NonNull
-    private static Drive getDrive(@NonNull Context context, @NonNull GoogleSignInAccount account) {
+    private static <T> Task<T> executeAsync(@NonNull Callable<T> operation) {
+        TaskCompletionSource<T> completion = new TaskCompletionSource<>();
+        EXECUTOR.execute(() -> {
+            try {
+                completion.setResult(operation.call());
+            } catch (Exception e) {
+                completion.setException(e);
+            }
+        });
+        return completion.getTask();
+    }
+
+    @NonNull
+    private static Drive getDrive(@NonNull Context context) throws Exception {
+        AuthorizationRequest authorizationRequest = new AuthorizationRequest.Builder()
+                .setRequestedScopes(Collections.singletonList(new Scope(DriveScopes.DRIVE_FILE)))
+                .build();
+        AuthorizationResult authorization = Tasks.await(
+                Identity.getAuthorizationClient(context).authorize(authorizationRequest));
+        if (authorization.hasResolution() || authorization.getAccessToken() == null) {
+            throw new IllegalStateException("Drive access needs user authorization. Reconnect Drive in Settings.");
+        }
         final HttpTransport httpTransport = new NetHttpTransport();
-        final JsonFactory jsonFactory = JacksonFactory.getDefaultInstance();
-        final HttpRequestInitializer initializer = GoogleAccountCredential.usingOAuth2(
-                context,
-                account.getGrantedScopes().stream().map(Scope::toString).collect(Collectors.toSet())
-        ).setSelectedAccount(account.getAccount());
+        final JsonFactory jsonFactory = GsonFactory.getDefaultInstance();
+        final String accessToken = authorization.getAccessToken();
+        final HttpRequestInitializer initializer = request ->
+                request.getHeaders().setAuthorization("Bearer " + accessToken);
 
         return new Drive.Builder(httpTransport, jsonFactory, initializer)
                 .setApplicationName(context.getString(R.string.app_name))
@@ -71,14 +94,8 @@ final class DriveApiHelper {
     static Task<File> upload(@NonNull Context context, @NonNull WallpaperModel model) {
         LOGGER.info("Uploading a model: {}", model.getId());
 
-        final GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account == null) {
-            throw new IllegalStateException("Signed account not founds.");
-        }
-
-        final Drive service = getDrive(context, account);
-
-        return Tasks.call(EXECUTOR, () -> {
+        return executeAsync(() -> {
+            final Drive service = getDrive(context);
             final FileList fileList = service.files().list().setQ(String.format("name = '%s' and trashed = false", model.getId())).execute();
             if (!fileList.getFiles().isEmpty()) {
                 throw new IllegalArgumentException(model.getId() + " already exists in drive");
@@ -99,14 +116,8 @@ final class DriveApiHelper {
     static Task<Set<String>> fetchDriveIds(@NonNull Context context) {
         LOGGER.info("Fetching drive files...");
 
-        final GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account == null) {
-            throw new IllegalStateException("Signed account not founds.");
-        }
-
-        final Drive service = getDrive(context, account);
-
-        return Tasks.call(EXECUTOR, () -> {
+        return executeAsync(() -> {
+            final Drive service = getDrive(context);
             final FileList fileList = service.files().list().setSpaces(ROOT_FOLDER).setQ("trashed = false").execute();
             return fileList.getFiles().stream().map(File::getName).collect(Collectors.toSet());
         })
@@ -118,17 +129,11 @@ final class DriveApiHelper {
     static Task<java.io.File> download(@NonNull Context context, @NonNull String id) {
         LOGGER.info("Downloading a drive file: {}", id);
 
-        final GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account == null) {
-            throw new IllegalStateException("Signed account not founds.");
-        }
-
-        final Drive service = getDrive(context, account);
-
-        return Tasks.call(EXECUTOR, () -> {
+        return executeAsync(() -> {
+            final Drive service = getDrive(context);
             final FileList fileList = service.files().list().setSpaces(ROOT_FOLDER).setQ(String.format("name = '%s' and trashed = false", id)).execute();
             final Optional<File> file = fileList.getFiles().stream().findFirst();
-            if (!file.isPresent()) {
+            if (file.isEmpty()) {
                 throw new FileNotFoundException(id + " not exists in drive");
             }
 
@@ -144,19 +149,13 @@ final class DriveApiHelper {
     static void dismiss(@NonNull Context context, @NonNull List<WallpaperModel> models) {
         LOGGER.info("{} models will be dismissed from drive.", models.size());
 
-        final GoogleSignInAccount account = GoogleSignIn.getLastSignedInAccount(context);
-        if (account == null) {
-            throw new IllegalStateException("Signed account not founds.");
-        }
-
         final Set<String> ids = models.stream()
                 .map(WallpaperModel::getId)
                 .map(String::valueOf)
                 .collect(Collectors.toSet());
 
-        final Drive service = getDrive(context, account);
-
-        Tasks.call(EXECUTOR, () -> {
+        executeAsync(() -> {
+            final Drive service = getDrive(context);
             final FileList fileList = service.files().list().setSpaces(ROOT_FOLDER).setQ("trashed = false").execute();
             return fileList.getFiles().stream()
                     .filter(file -> ids.contains(file.getName()))

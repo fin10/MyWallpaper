@@ -36,8 +36,8 @@ public final class GridSpacingItemDecoration extends RecyclerView.ItemDecoration
             right = 0;
         }
 
-        int position = params.getViewAdapterPosition();
-        if (position < mSpanCount) {
+        int position = parent.getChildAdapterPosition(view);
+        if (position != RecyclerView.NO_POSITION && position < mSpanCount) {
             top = mSpacing;
         }
 

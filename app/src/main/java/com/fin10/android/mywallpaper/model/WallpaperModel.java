@@ -1,13 +1,10 @@
 package com.fin10.android.mywallpaper.model;
 
 import android.content.Context;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 
-import com.raizlabs.android.dbflow.annotation.Column;
-import com.raizlabs.android.dbflow.annotation.NotNull;
-import com.raizlabs.android.dbflow.annotation.PrimaryKey;
-import com.raizlabs.android.dbflow.annotation.Table;
-import com.raizlabs.android.dbflow.sql.language.SQLite;
-import com.raizlabs.android.dbflow.structure.BaseModel;
 
 import org.apache.commons.io.FileUtils;
 import org.greenrobot.eventbus.EventBus;
@@ -22,36 +19,26 @@ import java.util.List;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-@Table(database = WallpaperDatabase.class)
-public final class WallpaperModel extends BaseModel {
+public final class WallpaperModel {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(WallpaperModel.class);
 
-    @Column(name = "_id")
-    @PrimaryKey
     private long id;
 
-    @Column(name = "image_path")
-    @NotNull
     private String imagePath;
 
-    @Column(name = "synced", defaultValue = "false")
     private boolean synced;
 
     @NonNull
     public static List<WallpaperModel> getModels() {
-        return SQLite.select()
-                .from(WallpaperModel.class)
-                .orderBy(WallpaperModel_Table._id, false)
-                .queryList();
+        return queryModels(WallpaperDatabase.getInstance()
+                .getReadableDatabase());
     }
 
     @Nullable
     public static WallpaperModel getModel(long id) {
-        return SQLite.select()
-                .from(WallpaperModel.class)
-                .where(WallpaperModel_Table._id.eq(id))
-                .querySingle();
+        return queryModel(WallpaperDatabase.getInstance()
+                .getReadableDatabase(), id);
     }
 
     @NonNull
@@ -69,7 +56,12 @@ public final class WallpaperModel extends BaseModel {
         model.setSynced(synced);
         model.setImagePath(dest.getAbsolutePath());
 
-        model.insert();
+        ContentValues values = new ContentValues();
+        values.put("_id", model.id);
+        values.put("image_path", model.imagePath);
+        values.put("synced", model.synced ? 1 : 0);
+        WallpaperDatabase.getInstance(context).getWritableDatabase()
+                .insertOrThrow(WallpaperDatabase.WALLPAPER_TABLE, null, values);
         EventBus.getDefault().post(new AddEvent(model));
 
         return model;
@@ -84,7 +76,8 @@ public final class WallpaperModel extends BaseModel {
         }
 
         long id = model.getId();
-        model.delete();
+        WallpaperDatabase.getInstance().getWritableDatabase().delete(
+                WallpaperDatabase.WALLPAPER_TABLE, "_id=?", new String[]{String.valueOf(id)});
         EventBus.getDefault().post(new RemoveEvent(id));
     }
 
@@ -122,11 +115,41 @@ public final class WallpaperModel extends BaseModel {
         this.synced = synced;
     }
 
-    @Override
-    public boolean update() {
-        boolean result = super.update();
+    public void update() {
+        ContentValues values = new ContentValues();
+        values.put("image_path", imagePath);
+        values.put("synced", synced ? 1 : 0);
+        boolean result = WallpaperDatabase.getInstance().getWritableDatabase().update(
+                WallpaperDatabase.WALLPAPER_TABLE, values, "_id=?", new String[]{String.valueOf(id)}) > 0;
         if (result) EventBus.getDefault().post(new UpdateEvent(this));
-        return result;
+    }
+
+    @NonNull
+    private static List<WallpaperModel> queryModels(@NonNull SQLiteDatabase db) {
+        List<WallpaperModel> models = new java.util.ArrayList<>();
+        try (Cursor cursor = db.query(WallpaperDatabase.WALLPAPER_TABLE,
+                new String[]{"_id", "image_path", "synced"}, null, null, null, null, "_id DESC")) {
+            while (cursor.moveToNext()) models.add(readModel(cursor));
+        }
+        return models;
+    }
+
+    @Nullable
+    private static WallpaperModel queryModel(@NonNull SQLiteDatabase db, long id) {
+        try (Cursor cursor = db.query(WallpaperDatabase.WALLPAPER_TABLE,
+                new String[]{"_id", "image_path", "synced"}, "_id=?", new String[]{String.valueOf(id)},
+                null, null, null)) {
+            return cursor.moveToFirst() ? readModel(cursor) : null;
+        }
+    }
+
+    @NonNull
+    private static WallpaperModel readModel(@NonNull Cursor cursor) {
+        WallpaperModel model = new WallpaperModel();
+        model.id = cursor.getLong(0);
+        model.imagePath = cursor.getString(1);
+        model.synced = cursor.getInt(2) != 0;
+        return model;
     }
 
     @Override
@@ -141,7 +164,7 @@ public final class WallpaperModel extends BaseModel {
 
     @Override
     public int hashCode() {
-        return (int) (getId() ^ (getId() >>> 32));
+        return Long.hashCode(getId());
     }
 
     public static final class AddEvent {

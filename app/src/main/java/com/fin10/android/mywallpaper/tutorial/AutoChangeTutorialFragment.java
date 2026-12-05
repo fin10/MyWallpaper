@@ -1,5 +1,6 @@
 package com.fin10.android.mywallpaper.tutorial;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -36,14 +37,12 @@ public final class AutoChangeTutorialFragment extends TutorialFragment implement
     }
 
     @Override
-    public void onActivityCreated(Bundle savedInstanceState) {
-        Activity activity = getActivity();
-        if (activity == null) return;
-
-        super.onActivityCreated(savedInstanceState);
+    public void onViewCreated(@NonNull View rootView, Bundle savedInstanceState) {
+        super.onViewCreated(rootView, savedInstanceState);
+        Activity activity = requireActivity();
         mSnackBar = Snackbar.make(activity.findViewById(R.id.coordinator_layout), R.string.it_needs_to_set_live_wallpaper, Snackbar.LENGTH_SHORT);
         mSnackBar.setActionTextColor(ActivityCompat.getColor(getActivity(), R.color.primary));
-        mSnackBar.setAction(R.string.set, view -> {
+        mSnackBar.setAction(R.string.set, clickedView -> {
             startActivity(LiveWallpaperService.getIntentForSetLiveWallpaper());
             mSnackBar.dismiss();
         });

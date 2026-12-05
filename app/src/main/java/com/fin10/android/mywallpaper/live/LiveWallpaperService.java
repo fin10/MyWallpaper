@@ -24,7 +24,7 @@ import com.fin10.android.mywallpaper.drive.SyncManager;
 import com.fin10.android.mywallpaper.model.WallpaperChanger;
 import com.fin10.android.mywallpaper.model.WallpaperModel;
 import com.fin10.android.mywallpaper.settings.PreferenceModel;
-import com.google.android.gms.tasks.Tasks;
+import com.google.android.gms.tasks.TaskCompletionSource;
 
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -87,7 +87,7 @@ public final class LiveWallpaperService extends WallpaperService {
         return new Engine();
     }
 
-    private class Engine extends WallpaperService.Engine {
+    public class Engine extends WallpaperService.Engine {
 
         @Override
         public void onCreate(SurfaceHolder surfaceHolder) {
@@ -129,7 +129,15 @@ public final class LiveWallpaperService extends WallpaperService {
                     .apply(RequestOptions.centerCropTransform())
                     .submit(width, height);
 
-            Tasks.call(EXECUTOR, target::get).continueWith(result -> {
+            TaskCompletionSource<Bitmap> completion = new TaskCompletionSource<>();
+            EXECUTOR.execute(() -> {
+                try {
+                    completion.setResult(target.get());
+                } catch (Exception e) {
+                    completion.setException(e);
+                }
+            });
+            completion.getTask().continueWith(result -> {
                 Bitmap bitmap = result.getResult();
                 if (bitmap == null) {
                     LOGGER.error("bitmap is null.");

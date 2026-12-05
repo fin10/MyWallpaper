@@ -1,7 +1,7 @@
 package com.fin10.android.mywallpaper.settings;
 
 import com.fin10.android.mywallpaper.model.WallpaperDatabase;
-import com.raizlabs.android.dbflow.sql.language.SQLite;
+import android.content.Context;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -19,45 +19,34 @@ public final class PreferenceModelTest {
     private static final String TEST_VALUE = "_test_value";
 
     private boolean initialized = false;
+    private Context context;
 
     @Before
     public void setUp() {
         if (!initialized) {
-            WallpaperDatabase.init(ApplicationProvider.getApplicationContext());
+            context = ApplicationProvider.getApplicationContext();
+            WallpaperDatabase.init(context);
             initialized = true;
         }
+        if (context == null) context = ApplicationProvider.getApplicationContext();
     }
 
     @After
     public void tearDown() {
-        SQLite.delete(PreferenceModel.class)
-                .where(PreferenceModel_Table.key.eq(TEST_KEY))
-                .execute();
+        WallpaperDatabase.getInstance(context).getWritableDatabase().delete(
+                WallpaperDatabase.PREFERENCE_TABLE, "`key`=?", new String[]{TEST_KEY});
     }
 
     @Test
     public void testSetValue() {
-        Assert.assertNull(PreferenceModel.getValue(TEST_KEY));
-        PreferenceModel.setValue(TEST_KEY, TEST_VALUE);
-
-        PreferenceModel model = SQLite.select()
-                .from(PreferenceModel.class)
-                .where(PreferenceModel_Table.key.eq(TEST_KEY))
-                .querySingle();
-
-        Assert.assertNotNull(model);
-        Assert.assertEquals(TEST_VALUE, model.mValue);
+        PreferenceModel.setValue(context, TEST_KEY, TEST_VALUE);
+        Assert.assertEquals(TEST_VALUE, PreferenceModel.getValue(context, TEST_KEY));
     }
 
     @Test
     public void testGetValue() {
-        Assert.assertNull(PreferenceModel.getValue(TEST_KEY));
-
-        PreferenceModel model = new PreferenceModel();
-        model.mKey = TEST_KEY;
-        model.mValue = TEST_VALUE;
-        model.insert();
-
-        Assert.assertEquals(TEST_VALUE, PreferenceModel.getValue(TEST_KEY));
+        Assert.assertNull(PreferenceModel.getValue(context, TEST_KEY));
+        PreferenceModel.setValue(context, TEST_KEY, TEST_VALUE);
+        Assert.assertEquals(TEST_VALUE, PreferenceModel.getValue(context, TEST_KEY));
     }
 }
